@@ -22,6 +22,11 @@ export default function Viewer() {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+    phase: 'fetch' | 'save';
+  } | null>(null);
 
   const [secretInput, setSecretInput] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -106,11 +111,16 @@ export default function Viewer() {
     setUser(null);
     setPeople([]);
     setInfo('');
+    setProgress(null);
   };
 
   const handleAdvance = async () => {
     if (advancing || !user) return;
-    if (!confirm(`Tăng +1 ngày cho tất cả streak của "${user.name}" và lưu vào Sheet?`)) {
+    if (
+      !confirm(
+        `Tăng +1 ngày cho tất cả streak của "${user.name}" và lưu vào Sheet?`
+      )
+    ) {
       return;
     }
 
@@ -127,11 +137,18 @@ export default function Viewer() {
       const res = await fetch(url, { method: 'GET', redirect: 'follow' });
       const text = await res.text();
 
-      let json: { ok?: boolean; error?: string; message?: string; updated?: number };
+      let json: {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+        updated?: number;
+      };
       try {
         json = JSON.parse(text);
       } catch {
-        throw new Error('Phản hồi từ script không hợp lệ. Kiểm tra lại deploy Apps Script.');
+        throw new Error(
+          'Phản hồi từ script không hợp lệ. Kiểm tra lại deploy Apps Script.'
+        );
       }
 
       if (!json.ok) {
@@ -147,11 +164,18 @@ export default function Viewer() {
     }
   };
 
-  const handleDownloadOne = async (fileId: string, day: number, name: string) => {
+  const handleDownloadOne = async (
+    fileId: string,
+    day: number,
+    name: string
+  ) => {
     setDownloading(true);
     setError('');
+    setInfo('');
+    setProgress(null);
     try {
       await downloadImage(fileId, `ngay_${day}_${name}`);
+      setInfo('Đã tải 1 ảnh');
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Không tải được ảnh');
     } finally {
@@ -164,6 +188,7 @@ export default function Viewer() {
     setDownloading(true);
     setError('');
     setInfo('');
+    setProgress(null);
     try {
       const items = people
         .map((p) => {
@@ -184,6 +209,7 @@ export default function Viewer() {
       const { saved, failed } = await downloadImagesSeparate(
         items,
         (done, total, phase) => {
+          setProgress({ done, total, phase });
           if (phase === 'fetch') {
             setInfo(`Đang lấy ảnh ${done}/${total}...`);
           } else {
@@ -196,8 +222,10 @@ export default function Viewer() {
         setError(`Thiếu ${failed.length} ảnh: ${failed.join(', ')}`);
       }
       setInfo(`Đã tải ${saved}/${items.length} ảnh`);
+      setProgress(null);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Lỗi khi tải ảnh');
+      setProgress(null);
     } finally {
       setDownloading(false);
     }
@@ -253,10 +281,15 @@ export default function Viewer() {
   }
 
   const images = data?.images || {};
-  const availableCount = people.filter((p) => images[String(p.currentDay)]).length;
+  const availableCount = people.filter(
+    (p) => images[String(p.currentDay)]
+  ).length;
+  const progressPct = progress
+    ? Math.round((progress.done / progress.total) * 100)
+    : 0;
 
   return (
-    <div className="viewer">
+    <div className="viewer has-bottom-bar">
       <header className="viewer-header">
         <div className="header-left">
           <h1>Streak</h1>
@@ -271,7 +304,8 @@ export default function Viewer() {
           </p>
         </div>
 
-        <div className="viewer-actions">
+        {/* PC actions — ẩn trên mobile */}
+        <div className="viewer-actions desktop-actions">
           <button
             className="btn"
             onClick={() => loadData(user)}
@@ -301,8 +335,31 @@ export default function Viewer() {
         </div>
       </header>
 
-      {error && <div className="banner-error">{error}</div>}
-      {info && <div className="banner-info">{info}</div>}
+      {(error || info || progress) && (
+        <div className="status-stack">
+          {error && <div className="banner-error">{error}</div>}
+          {info && !progress && <div className="banner-info">{info}</div>}
+          {progress && (
+            <div className="progress-card">
+              <div className="progress-top">
+                <span>
+                  {progress.phase === 'fetch'
+                    ? 'Đang lấy ảnh'
+                    : 'Đang lưu ảnh'}{' '}
+                  {progress.done}/{progress.total}
+                </span>
+                <span>{progressPct}%</span>
+              </div>
+              <div className="progress-bar">
+                <div
+                  className="progress-fill"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {people.length === 0 ? (
         <div className="empty-state">
@@ -391,6 +448,34 @@ export default function Viewer() {
           })}
         </div>
       )}
+
+      {/* Mobile sticky bottom bar */}
+      <nav className="bottom-bar" aria-label="Thao tác nhanh">
+        <button
+          className="btn"
+          onClick={() => loadData(user)}
+          disabled={loading || advancing || downloading}
+        >
+          {loading ? '...' : 'Làm mới'}
+        </button>
+        <button
+          className="btn primary"
+          onClick={handleAdvance}
+          disabled={loading || advancing || downloading}
+        >
+          {advancing ? '...' : '+1 ngày'}
+        </button>
+        <button
+          className="btn accent"
+          onClick={handleDownloadAll}
+          disabled={downloading || availableCount === 0}
+        >
+          {downloading ? '...' : `Tải (${availableCount})`}
+        </button>
+        <button className="btn ghost" onClick={handleLogout}>
+          Thoát
+        </button>
+      </nav>
     </div>
   );
 }
