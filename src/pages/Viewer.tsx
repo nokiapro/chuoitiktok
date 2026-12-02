@@ -336,7 +336,7 @@ export default function Viewer() {
       </header>
 
       {(error || info || progress) && (
-        <div className="status-stack">
+        <div className={`status-stack${progress ? ' is-sticky' : ''}`}>
           {error && <div className="banner-error">{error}</div>}
           {info && !progress && <div className="banner-info">{info}</div>}
           {progress && (

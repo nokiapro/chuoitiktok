@@ -224,6 +224,29 @@ body {
   margin-bottom: 14px;
 }
 
+/* Sticky progress khi đang tải */
+.status-stack.is-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  margin-left: -14px;
+  margin-right: -14px;
+  padding: 10px 14px 12px;
+  background: rgba(8, 8, 10, 0.94);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+}
+
+@media (min-width: 900px) {
+  .status-stack.is-sticky {
+    margin-left: -20px;
+    margin-right: -20px;
+    padding-left: 20px;
+    padding-right: 20px;
+    border-radius: 0;
+  }
+}
+
 .banner-error {
   background: rgba(239, 68, 68, 0.1);
   border: 1px solid rgba(239, 68, 68, 0.25);
@@ -247,6 +270,7 @@ body {
   border: 1px solid rgba(139, 92, 246, 0.35);
   border-radius: 12px;
   padding: 12px 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 .progress-top {

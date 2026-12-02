@@ -130,19 +130,90 @@ function parsePeople(rows: string[][]): Person[] {
   return people;
 }
 
+function isDayHeader(h: string): boolean {
+  return h === 'day' || h === 'ngày' || h === 'ngay';
+}
+
+function isFileHeader(h: string): boolean {
+  return (
+    h === 'fileid' ||
+    h === 'fileld' ||
+    h === 'file_id' ||
+    h === 'file' ||
+    h === 'id'
+  );
+}
+
+/**
+ * Đọc nhiều cặp cột DAY|FILEID trên cùng 1 tab Images
+ * Hỗ trợ: A-B, D-E, G-H, J-K, ...
+ * (cột xen kẽ trống C, F, I, ...)
+ */
 function parseImages(rows: string[][]): Record<string, string> {
   const images: Record<string, string> = {};
   if (rows.length === 0) return images;
+
   const headers = rows[0].map(normalizeHeader);
-  const dayIdx = headers.findIndex((h) => h === 'day');
-  const fileIdx = headers.findIndex(
-    (h) => h === 'fileid' || h === 'fileld' || h === 'file_id'
-  );
-  for (let i = 1; i < rows.length; i++) {
-    const day = clean(rows[i][dayIdx]);
-    const fileId = clean(rows[i][fileIdx]);
-    if (day && fileId) images[day] = fileId;
+  const pairs: { dayIdx: number; fileIdx: number }[] = [];
+
+  // 1) Tìm mọi cặp header DAY + FILEID đứng cạnh nhau
+  for (let c = 0; c < headers.length - 1; c++) {
+    if (isDayHeader(headers[c]) && isFileHeader(headers[c + 1])) {
+      pairs.push({ dayIdx: c, fileIdx: c + 1 });
+    }
   }
+
+  // 2) Fallback: các cặp cố định A-B, D-E, G-H, J-K...
+  //    (cột 0-1, 3-4, 6-7, 9-10, ...) nếu chưa nhận đủ từ header
+  const fixedPairs = [
+    [0, 1],
+    [3, 4],
+    [6, 7],
+    [9, 10],
+    [12, 13],
+    [15, 16],
+    [18, 19],
+    [21, 22],
+  ];
+  for (const [d, f] of fixedPairs) {
+    const exists = pairs.some((p) => p.dayIdx === d && p.fileIdx === f);
+    if (exists) continue;
+    // Chỉ thêm nếu hàng header hoặc có dữ liệu ở cột đó
+    const headerSuggests =
+      isDayHeader(headers[d] || '') ||
+      isFileHeader(headers[f] || '') ||
+      !(headers[d] || headers[f]); // trống = có thể là khối phụ
+    // Với cặp đầu (0,1) luôn thêm nếu chưa có
+    if (d === 0 && f === 1 && pairs.length === 0) {
+      pairs.push({ dayIdx: d, fileIdx: f });
+      continue;
+    }
+    // Cặp phụ: thêm nếu cột day/file có vẻ dùng được
+    if (d > 0 && headerSuggests) {
+      pairs.push({ dayIdx: d, fileIdx: f });
+    }
+  }
+
+  // Nếu vẫn không có pair nào, mặc định A-B
+  if (pairs.length === 0) {
+    pairs.push({ dayIdx: 0, fileIdx: 1 });
+  }
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    for (const { dayIdx, fileIdx } of pairs) {
+      const day = clean(row[dayIdx]);
+      const fileId = clean(row[fileIdx]);
+      // bỏ qua dòng header lặp lại ở giữa sheet
+      if (isDayHeader(day.toLowerCase()) || isFileHeader(fileId.toLowerCase())) {
+        continue;
+      }
+      if (day && fileId) {
+        images[day] = fileId;
+      }
+    }
+  }
+
   return images;
 }
 
