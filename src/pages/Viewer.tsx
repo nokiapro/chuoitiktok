@@ -289,7 +289,7 @@ export default function Viewer() {
     : 0;
 
   return (
-    <div className="viewer has-bottom-bar">
+    <div className={`viewer has-bottom-bar${progress ? ' has-progress' : ''}`}>
       <header className="viewer-header">
         <div className="header-left">
           <h1>Streak</h1>
@@ -335,29 +335,30 @@ export default function Viewer() {
         </div>
       </header>
 
-      {(error || info || progress) && (
-        <div className={`status-stack${progress ? ' is-sticky' : ''}`}>
+      {progress && (
+        <div className="progress-fixed" role="status" aria-live="polite">
+          <div className="progress-card">
+            <div className="progress-top">
+              <span>
+                {progress.phase === 'fetch' ? 'Đang lấy ảnh' : 'Đang lưu ảnh'}{' '}
+                {progress.done}/{progress.total}
+              </span>
+              <span>{progressPct}%</span>
+            </div>
+            <div className="progress-bar">
+              <div
+                className="progress-fill"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(error || (info && !progress)) && (
+        <div className="status-stack">
           {error && <div className="banner-error">{error}</div>}
           {info && !progress && <div className="banner-info">{info}</div>}
-          {progress && (
-            <div className="progress-card">
-              <div className="progress-top">
-                <span>
-                  {progress.phase === 'fetch'
-                    ? 'Đang lấy ảnh'
-                    : 'Đang lưu ảnh'}{' '}
-                  {progress.done}/{progress.total}
-                </span>
-                <span>{progressPct}%</span>
-              </div>
-              <div className="progress-bar">
-                <div
-                  className="progress-fill"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-            </div>
-          )}
         </div>
       )}
 
