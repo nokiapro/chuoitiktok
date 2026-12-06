@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AppData, Person, User } from '../types';
 import { fetchSheetData } from '../services/sheet';
 import {
@@ -9,7 +10,7 @@ import {
 } from '../utils/drive';
 
 const ADVANCE_URL =
-  'https://script.google.com/macros/s/AKfycbxKb-sn_5PShthkgPo7dQmFGi9KCw0WZFG9pdEY4FdClhaMXwDch2e9WYJJ9a-7OGeE/exec';
+  'https://script.google.com/macros/s/AKfycbxUNg0PfFTIH-N4Dir6Zs6BzSlCcnDeJ5yknjiGwhTUEL5rkBOKHeGZyOjNWVp5EycP/exec';
 const STORAGE_KEY = 'streak-user-secret';
 
 export default function Viewer() {
@@ -18,6 +19,7 @@ export default function Viewer() {
   const [people, setPeople] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
   const [advancing, setAdvancing] = useState(false);
+  const [advancingId, setAdvancingId] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -114,6 +116,32 @@ export default function Viewer() {
     setProgress(null);
   };
 
+  const callAdvance = async (params: Record<string, string>) => {
+    const qs = new URLSearchParams(params).toString();
+    const res = await fetch(`${ADVANCE_URL}?${qs}`, {
+      method: 'GET',
+      redirect: 'follow',
+    });
+    const text = await res.text();
+    let json: {
+      ok?: boolean;
+      error?: string;
+      message?: string;
+      updated?: number;
+    };
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error(
+        'Phản hồi từ script không hợp lệ. Cập nhật & deploy lại Apps Script.'
+      );
+    }
+    if (!json.ok) {
+      throw new Error(json.error || 'Không thể tăng ngày');
+    }
+    return json;
+  };
+
   const handleAdvance = async () => {
     if (advancing || !user) return;
     if (
@@ -129,38 +157,50 @@ export default function Viewer() {
     setInfo('');
 
     try {
-      const url =
-        `${ADVANCE_URL}?action=advance` +
-        `&secret=${encodeURIComponent(user.secret)}` +
-        `&user_id=${encodeURIComponent(user.id)}`;
-
-      const res = await fetch(url, { method: 'GET', redirect: 'follow' });
-      const text = await res.text();
-
-      let json: {
-        ok?: boolean;
-        error?: string;
-        message?: string;
-        updated?: number;
-      };
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new Error(
-          'Phản hồi từ script không hợp lệ. Kiểm tra lại deploy Apps Script.'
-        );
-      }
-
-      if (!json.ok) {
-        throw new Error(json.error || 'Không thể tăng ngày');
-      }
-
+      const json = await callAdvance({
+        action: 'advance',
+        secret: user.secret,
+        user_id: user.id,
+      });
       setInfo(json.message || `Đã tăng +1 cho ${json.updated ?? ''} người`);
       await loadData(user);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Lỗi khi tăng ngày');
     } finally {
       setAdvancing(false);
+    }
+  };
+
+  const handleAdvanceOne = async (person: Person) => {
+    if (!user || advancing || advancingId) return;
+    if (
+      !confirm(
+        `Tăng +1 ngày cho "${person.name}" (${person.currentDay} → ${person.currentDay + 1})?`
+      )
+    ) {
+      return;
+    }
+
+    setAdvancingId(person.id);
+    setError('');
+    setInfo('');
+
+    try {
+      const json = await callAdvance({
+        action: 'advance_one',
+        secret: user.secret,
+        user_id: user.id,
+        person_id: person.id,
+      });
+      setInfo(
+        json.message ||
+          `Đã tăng +1 cho ${person.name}: ngày ${person.currentDay + 1}`
+      );
+      await loadData(user);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Lỗi khi tăng ngày');
+    } finally {
+      setAdvancingId(null);
     }
   };
 
@@ -210,11 +250,6 @@ export default function Viewer() {
         items,
         (done, total, phase) => {
           setProgress({ done, total, phase });
-          if (phase === 'fetch') {
-            setInfo(`Đang lấy ảnh ${done}/${total}...`);
-          } else {
-            setInfo(`Đang lưu ảnh ${done}/${total}...`);
-          }
         }
       );
 
@@ -287,9 +322,35 @@ export default function Viewer() {
   const progressPct = progress
     ? Math.round((progress.done / progress.total) * 100)
     : 0;
+  const busy = loading || advancing || !!advancingId || downloading;
+
+  const progressPortal =
+    progress &&
+    createPortal(
+      <div className="progress-fixed" role="status" aria-live="polite">
+        <div className="progress-card">
+          <div className="progress-top">
+            <span>
+              {progress.phase === 'fetch' ? 'Đang lấy ảnh' : 'Đang lưu ảnh'}{' '}
+              {progress.done}/{progress.total}
+            </span>
+            <span>{progressPct}%</span>
+          </div>
+          <div className="progress-bar">
+            <div
+              className="progress-fill"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+      </div>,
+      document.body
+    );
 
   return (
     <div className={`viewer has-bottom-bar${progress ? ' has-progress' : ''}`}>
+      {progressPortal}
+
       <header className="viewer-header">
         <div className="header-left">
           <h1>Streak</h1>
@@ -304,21 +365,20 @@ export default function Viewer() {
           </p>
         </div>
 
-        {/* PC actions — ẩn trên mobile */}
         <div className="viewer-actions desktop-actions">
           <button
             className="btn"
             onClick={() => loadData(user)}
-            disabled={loading || advancing || downloading}
+            disabled={busy}
           >
             {loading ? 'Đang tải...' : 'Làm mới'}
           </button>
           <button
             className="btn primary"
             onClick={handleAdvance}
-            disabled={loading || advancing || downloading}
+            disabled={busy}
           >
-            {advancing ? 'Đang lưu...' : 'Nâng +1 ngày'}
+            {advancing ? 'Đang lưu...' : 'Nâng +1 tất cả'}
           </button>
           {availableCount > 0 && (
             <button
@@ -335,30 +395,10 @@ export default function Viewer() {
         </div>
       </header>
 
-      {progress && (
-        <div className="progress-fixed" role="status" aria-live="polite">
-          <div className="progress-card">
-            <div className="progress-top">
-              <span>
-                {progress.phase === 'fetch' ? 'Đang lấy ảnh' : 'Đang lưu ảnh'}{' '}
-                {progress.done}/{progress.total}
-              </span>
-              <span>{progressPct}%</span>
-            </div>
-            <div className="progress-bar">
-              <div
-                className="progress-fill"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {(error || (info && !progress)) && (
+      {(error || info) && (
         <div className="status-stack">
           {error && <div className="banner-error">{error}</div>}
-          {info && !progress && <div className="banner-info">{info}</div>}
+          {info && <div className="banner-info">{info}</div>}
         </div>
       )}
 
@@ -373,6 +413,7 @@ export default function Viewer() {
         <div className="list">
           {people.map((person, index) => {
             const fileId = images[String(person.currentDay)];
+            const isThisAdvancing = advancingId === person.id;
             return (
               <div
                 key={person.id}
@@ -416,10 +457,18 @@ export default function Viewer() {
                 </div>
 
                 <div className="list-actions">
+                  <button
+                    className="btn small primary"
+                    disabled={busy}
+                    onClick={() => handleAdvanceOne(person)}
+                    title="Nâng +1 ngày"
+                  >
+                    {isThisAdvancing ? '...' : '+1'}
+                  </button>
                   {fileId ? (
                     <>
                       <button
-                        className="btn small primary"
+                        className="btn small"
                         disabled={downloading}
                         onClick={() =>
                           handleDownloadOne(
@@ -440,9 +489,7 @@ export default function Viewer() {
                         Mở
                       </a>
                     </>
-                  ) : (
-                    <span className="no-action">—</span>
-                  )}
+                  ) : null}
                 </div>
               </div>
             );
@@ -450,21 +497,20 @@ export default function Viewer() {
         </div>
       )}
 
-      {/* Mobile sticky bottom bar */}
       <nav className="bottom-bar" aria-label="Thao tác nhanh">
         <button
           className="btn"
           onClick={() => loadData(user)}
-          disabled={loading || advancing || downloading}
+          disabled={busy}
         >
           {loading ? '...' : 'Làm mới'}
         </button>
         <button
           className="btn primary"
           onClick={handleAdvance}
-          disabled={loading || advancing || downloading}
+          disabled={busy}
         >
-          {advancing ? '...' : '+1 ngày'}
+          {advancing ? '...' : '+1 tất cả'}
         </button>
         <button
           className="btn accent"

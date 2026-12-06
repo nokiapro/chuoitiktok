@@ -1,5 +1,5 @@
 const SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbxKb-sn_5PShthkgPo7dQmFGi9KCw0WZFG9pdEY4FdClhaMXwDch2e9WYJJ9a-7OGeE/exec';
+  'https://script.google.com/macros/s/AKfycbxUNg0PfFTIH-N4Dir6Zs6BzSlCcnDeJ5yknjiGwhTUEL5rkBOKHeGZyOjNWVp5EycP/exec';
 
 export function getImageUrl(fileId: string): string {
   return `https://lh3.googleusercontent.com/d/${fileId}=w1000`;
